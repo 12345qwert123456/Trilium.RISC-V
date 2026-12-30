@@ -48,10 +48,23 @@ RUN git clone --depth 1 --branch ${TRILIUM_TAG} https://github.com/TriliumNext/T
 # to correctly resolve/hoist this monorepo's workspace: it silently leaves
 # packages like ckeditor5 buried in the .pnpm virtual store instead of
 # symlinked at the workspace root, breaking later COPY steps that read from
-# node_modules/<pkg>. pnpm@11.22.0 is the last version confirmed to hoist
-# correctly here and still run under corepack on musl/riscv64 (12.x's
-# self-installer downloads a glibc-only riscv64 binary, see above).
-RUN corepack prepare pnpm@11.22.0 --activate
+# node_modules/<pkg>. Use the JavaScript build of pnpm 11 on musl/riscv64.
+RUN corepack prepare pnpm@11.29.1 --activate
+
+# Trilium uses pnpm 12's :optional selectors to omit unused native binaries.
+# Express the same exclusions in pnpm 11's ignoredOptionalDependencies setting.
+RUN set -eu; \
+    for package in '@anthropic-ai/claude-agent-sdk-*' '@parcel/watcher'; do \
+        selector="  \"$package:optional\": \"-\""; \
+        if grep -Fxq "$selector" pnpm-workspace.yaml; then \
+            grep -Fxv "$selector" pnpm-workspace.yaml > pnpm-workspace.tmp; \
+            mv pnpm-workspace.tmp pnpm-workspace.yaml; \
+            if ! grep -Fxq 'ignoredOptionalDependencies:' pnpm-workspace.yaml; then \
+                printf '\nignoredOptionalDependencies:\n' >> pnpm-workspace.yaml; \
+            fi; \
+            sed -i "/^ignoredOptionalDependencies:$/a\\  - \"$package\"" pnpm-workspace.yaml; \
+        fi; \
+    done
 
 # --ignore-scripts skips native postinstall hooks; the .node binary already
 # built in /native will be copied into the final image separately.
